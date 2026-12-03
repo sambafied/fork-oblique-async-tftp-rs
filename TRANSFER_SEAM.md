@@ -20,3 +20,11 @@ Pin baseline: `6cb2ca259ce353175f0f191672fdcf5b69df1d0f`.
 MIT license preserved; attribute upstream oblique/async-tftp-rs.
 
 Implementation and executed fork evidence: [TRANSFER_SEAM_EVIDENCE.md](TRANSFER_SEAM_EVIDENCE.md). Product compile/adapter acceptance remains a separate immutable-pin probe.
+
+## GA1 bounded window opt-in
+
+Product issue [#1284](https://github.com/sambafied/sambafied-pxe/issues/1284)
+uses a separate constructor for an IPv4 published path that explicitly allows
+RFC 7440. Agree to a requested windowsize up to four. Keep the current
+constructor, omit-options behavior, and exact ownership of the original socket
+and reader. Reuse the existing ACK window, terminal block and overall deadline.

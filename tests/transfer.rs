@@ -135,6 +135,35 @@ fn negotiated_oack_echo_and_ack_zero_gate() {
 }
 
 #[test]
+fn explicit_ipv4_windowsize_caps_and_uses_the_terminal_block() {
+    let server = socket();
+    let client = socket();
+    let transfer = ReadTransfer::new_windowed(
+        server,
+        client.local_addr().unwrap(),
+        decode_rrq(&req(b"windowsize\08\0")).unwrap(),
+        Cursor::new(vec![42; 4 * 512]),
+        4 * 512,
+        settings(),
+    )
+    .unwrap();
+    let worker = std::thread::spawn(move || future::block_on(transfer.run()));
+    let (oack, peer) = recv(&client);
+    assert_eq!(oack, b"\0\x06windowsize\04\0");
+    ack(&client, peer, 0);
+    for block in 1..=4 {
+        let (data, from) = recv(&client);
+        assert_eq!(from, peer);
+        assert_eq!(&data[..4], &[0, 3, 0, block]);
+        assert_eq!(data.len(), 516);
+    }
+    ack(&client, peer, 4);
+    assert_eq!(recv(&client).0, [0, 3, 0, 5]);
+    ack(&client, peer, 5);
+    worker.join().unwrap().unwrap();
+}
+
+#[test]
 fn oack_timeout_never_falls_back_and_retry_count_is_bounded() {
     let server = socket();
     let client = socket();

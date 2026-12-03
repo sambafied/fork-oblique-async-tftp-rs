@@ -69,7 +69,7 @@ pub fn decode_rrq(bytes: &[u8]) -> Result<Request> {
     }
 }
 
-/// Immutable settings captured at admission. Window negotiation is disabled.
+/// Immutable settings captured at admission.
 #[derive(Debug, Clone, Copy)]
 pub struct Settings {
     /// Omit *all* options up front, including timeout and tsize.
@@ -108,10 +108,38 @@ impl<R: AsyncRead + Send + Unpin> ReadTransfer<R> {
     pub fn new(
         socket: UdpSocket,
         peer: SocketAddr,
+        request: Request,
+        reader: R,
+        length: u64,
+        settings: Settings,
+    ) -> Result<Self> {
+        Self::prepare(socket, peer, request, reader, length, settings, None)
+    }
+
+    /// Allow RFC 7440 for an explicitly selected IPv4 path. The agreed window
+    /// is capped at four blocks and omit-options still takes priority.
+    pub fn new_windowed(
+        socket: UdpSocket,
+        peer: SocketAddr,
+        request: Request,
+        reader: R,
+        length: u64,
+        settings: Settings,
+    ) -> Result<Self> {
+        if !peer.is_ipv4() {
+            return Err(Error::Io(io::ErrorKind::InvalidInput.into()));
+        }
+        Self::prepare(socket, peer, request, reader, length, settings, Some(4))
+    }
+
+    fn prepare(
+        socket: UdpSocket,
+        peer: SocketAddr,
         mut request: Request,
         reader: R,
         length: u64,
         settings: Settings,
+        window_limit: Option<u16>,
     ) -> Result<Self> {
         let invalid = || {
             Error::Io(io::Error::new(
@@ -141,7 +169,9 @@ impl<R: AsyncRead + Send + Unpin> ReadTransfer<R> {
         if settings.omit_options {
             request.opts = RequestedOptions::default();
         }
-        request.opts.window_size = None;
+        if window_limit.is_none() {
+            request.opts.window_size = None;
+        }
         let block = request
             .opts
             .block_size
@@ -154,11 +184,11 @@ impl<R: AsyncRead + Send + Unpin> ReadTransfer<R> {
         let config = ServerConfig {
             timeout: settings.timeout,
             block_size_limit: Some(settings.block_size_limit),
-            window_size_limit: Some(1),
+            window_size_limit: window_limit,
             max_send_retries: settings.retries,
             ignore_client_timeout: false,
             ignore_client_block_size: false,
-            ignore_client_window_size: true,
+            ignore_client_window_size: window_limit.is_none(),
         };
         let inner = ReadRequest::with_socket(
             LengthReader {
